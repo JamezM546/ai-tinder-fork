@@ -49,9 +49,13 @@ function pickTags() { return Array.from(new Set(Array.from({length:4}, ()=>sampl
 function imgFor(seed) {
   return `https://images.unsplash.com/photo-${seed}?auto=format&fit=crop&w=1200&q=80`;
 }
+
 function pickPhotos(count = 3) {
+  const max = UNSPLASH_SEEDS.length;
+  const n = Math.max(0, Math.min(count, max)); // clamp
+
   const seeds = new Set();
-  while (seeds.size < count) seeds.add(sample(UNSPLASH_SEEDS));
+  while (seeds.size < n) seeds.add(sample(UNSPLASH_SEEDS));
   return Array.from(seeds).map(imgFor);
 }
 
@@ -174,37 +178,49 @@ function cycleTopPhoto() {
 // -------------------
 // Swipe actions (Reject / Like / Super Like)
 // -------------------
+let pendingRemovalTimeout = null;
+
 function removeTopCardWithAnimation(action) {
   const top = getTopProfile();
   const card = getTopCardEl();
   if (!top || !card) return;
 
-  // Decide off-screen direction
+  // Cancel any pending removal to avoid stacked timeouts
+  if (pendingRemovalTimeout) {
+    clearTimeout(pendingRemovalTimeout);
+    pendingRemovalTimeout = null;
+  }
+
+  // Capture the intended profile identity
+  const expectedId = top.id ?? null;
+  const expectedRef = top;
+
   const vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
   const vh = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
 
-  let toX = 0;
-  let toY = 0;
-  let rot = 0;
+  let toX = 0, toY = 0, rot = 0;
 
   if (action === "like") {
-    toX = vw * 1.2;
-    rot = 15;
+    toX = vw * 1.2; rot = 15;
   } else if (action === "reject") {
-    toX = -vw * 1.2;
-    rot = -15;
+    toX = -vw * 1.2; rot = -15;
   } else if (action === "superlike") {
-    toY = -vh * 1.2;
-    rot = 0;
+    toY = -vh * 1.2; rot = 0;
   }
 
   card.style.transition = "transform 220ms ease-out, opacity 220ms ease-out";
   card.style.transform = `translate(${toX}px, ${toY}px) rotate(${rot}deg)`;
   card.style.opacity = "0.2";
 
-  // After animation finishes, remove from state and re-render
-  window.setTimeout(() => {
-    profiles.pop(); // remove top profile
+  pendingRemovalTimeout = window.setTimeout(() => {
+    // Remove the SAME profile that was animated
+    const idx = profiles.findIndex(p =>
+      expectedId != null ? p.id === expectedId : p === expectedRef
+    );
+
+    if (idx !== -1) profiles.splice(idx, 1);
+
+    pendingRemovalTimeout = null;
     renderDeck();
   }, 230);
 }
